@@ -1,0 +1,151 @@
+\documentclass[a4paper, twoside]{report}
+\usepackage[utf8]{inputenc}
+\usepackage[backend=biber,style=numeric-comp]{biblatex}
+\addbibresource{../bib/biblio.bib}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{bm}
+\usepackage{esint}
+\usepackage{lipsum}
+\usepackage{caption}
+\usepackage[]{background}
+\usepackage[T1]{fontenc}
+\usepackage{titlesec}
+\usepackage[english]{babel}
+\usepackage[a4paper,top=3cm,bottom=2cm,left=2.5cm,right=2.5cm,marginparwidth=2cm]{geometry}
+\usepackage{latexsym}
+\usepackage{amsfonts}
+\usepackage{graphicx}
+\usepackage[colorinlistoftodos]{todonotes}
+\usepackage[colorlinks=true, allcolors=VDBlue]{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=cyan,
+    filecolor=magenta,
+    urlcolor=cyan
+}
+
+\usepackage[autolanguage]{numprint}
+\usepackage{sectsty}
+\usepackage{pgfplots}
+\usepackage{placeins}
+\usepackage{lastpage}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, decorations.pathmorphing, decorations.pathreplacing, calc, patterns, shadows}
+
+\usepackage{fourier-orns}
+\usepackage{multirow}
+\usepackage{multicol}
+\usepackage{eurosym}
+\usepackage{wrapfig}
+\usepackage{float}
+\usepackage{setspace}
+\usepackage{mwe}
+\usepackage{fancyhdr}
+\usepackage{ifthen}
+
+\title{Effect of Discount Factor on PPO Performance\\for Pendulum Control}
+\author{Mansouri El Mustapha\\25M18525}
+
+\renewcommand{\headrule}{
+\vspace{-8pt}\hrulefill
+\raisebox{-2.1pt}{\quad\decofourleft\decotwo\decofourright\quad}\hrulefill}
+\pagestyle{fancy}
+\addtolength{\headwidth}{\marginparsep}
+\renewcommand{\headrulewidth}{2pt}
+\renewcommand{\chaptermark}[1]{\markboth{#1}{#1}}
+
+\fancyhead[R]{PPO Hyperparameter Study}
+
+\fancyhead[L]{\nouppercase{\rightmark}}
+\onehalfspacing
+\pgfplotsset{compat=1.18}
+\sectionfont{\fontsize{18pt}{21pt}\selectfont}
+\definecolor{VDBlue}{HTML}{4a004a}
+\pagenumbering{gobble}
+\fancyfoot[C]{}
+\fancyfoot[R]{Page \thepage \hspace{1pt} of \pageref{LastPage}}
+
+
+\fancypagestyle{plain}{%
+\renewcommand{\headrule}{%
+\vspace{-8pt}}
+\fancyhf{}
+\ifthenelse{\thepage > 0}{
+    \fancyfoot[R]{Page \thepage \hspace{1pt} of \pageref{LastPage}}
+}{}
+}
+
+\renewcommand{\labelitemi}{$\circ$}
+\newcommand{\dotproduct}[2]{\langle #1, #2 \rangle}
+\newcommand {\R}{\mathbb{R}}
+
+\begin{document}
+
+\begin{titlepage}
+
+
+\newcommand{\HRule}{\rule{\linewidth}{0.5mm}}
+
+\begin{figure}[H]
+    \hspace{-1.5cm}
+    \vspace{2cm}
+    \includegraphics[width=8cm]{../figures/logo2.png}\\[1cm]
+\end{figure}
+
+\center 
+
+\textsc{\LARGE Advanced Artificial Intelligence}\\[1.5cm]
+\textsc{\Large Institute of Science Tokyo}\\[0.5cm] 
+\textsc{\large Department of Electrical and Electronic Engineering}\\[0.5cm]
+
+\makeatletter
+\HRule \\[0.4cm]
+{ \huge \bfseries \@title}\\[0.4cm]
+\HRule \\[1.5cm]
+ 
+
+\begin{minipage}{0.4\textwidth}
+\begin{flushleft} \large
+\emph{Author:}\\
+\@author
+\end{flushleft}
+\end{minipage}
+~
+\begin{minipage}{0.4\textwidth}
+\begin{flushright} \large
+\emph{Lecturer:} \\
+Prof. Isao Ono
+
+\end{flushright}
+\end{minipage}\\[2cm]
+\makeatother
+
+{\large  Lecture of January 21, 2026}\\[5cm]
+
+\BgThispage
+\backgroundsetup{scale=1,
+color=blue,
+opacity=0.2,
+angle=15,
+position={15.15cm,-25cm},contents={%
+\includegraphics[height=15cm,width=15cm,keepaspectratio]{../figures/logo.png}}%
+}
+
+\vfill
+
+\end{titlepage}
+
+\pagenumbering{arabic}
+\backgroundsetup{contents={}}
+\counterwithout{section}{chapter}
+\tableofcontents
+
+\setlength{\parindent}{0pt}
+\input{sections/introduction}
+\printbibliography
+
+
+
+\end{document}

@@ -1,0 +1,483 @@
+\setcounter{chapter}{0}
+\chapter{Introduction}
+
+\section{Context and Motivation}
+
+Reinforcement learning (RL) has emerged as a powerful paradigm for solving sequential decision-making problems, where an agent learns to maximize cumulative rewards through interaction with an environment \cite{sutton2018rl}. Among modern RL algorithms, \textbf{Proximal Policy Optimization} (PPO) \cite{schulman2017ppo} has become a de facto standard for continuous control tasks due to its simplicity, stability, and strong empirical performance.
+
+Despite PPO's popularity, its performance is highly sensitive to hyperparameter choices---a challenge well-documented in the deep RL literature \cite{henderson2018deep}. Among these hyperparameters, the \textbf{discount factor} $\gamma$ plays a fundamental role: it governs the trade-off between short-term and long-term reward maximization, directly shaping the agent's planning horizon and, consequently, the quality and speed of learning.
+
+This report presents a systematic empirical study of the effect of $\gamma$ on PPO's performance for the classic \texttt{Pendulum-v1} swing-up task. We evaluate four discount factors ($\gamma \in \{0.8, 0.9, 0.95, 0.99\}$) across 15 random seeds each and analyze the results through multiple complementary lenses: learning dynamics, convergence speed, final performance, and training stability.
+
+\section{Background}
+
+\subsection{Reinforcement Learning Formalism}
+
+We consider the standard Markov Decision Process (MDP) framework $(\mathcal{S}, \mathcal{A}, P, R, \gamma)$, where $\mathcal{S}$ is the state space, $\mathcal{A}$ is the action space, $P(s'|s,a)$ is the transition function, $R(s,a)$ is the reward function, and $\gamma \in [0, 1)$ is the discount factor \cite{sutton2018rl}. The agent seeks a policy $\pi_\theta(a|s)$ that maximizes the expected discounted return:
+\begin{equation}
+    J(\theta) = \mathbb{E}_{\tau \sim \pi_\theta}\left[\sum_{t=0}^{\infty} \gamma^t r_t\right]
+    \label{eq:objective}
+\end{equation}
+
+The discount factor $\gamma$ determines how geometrically future rewards are weighted. The \textbf{effective planning horizon} can be approximated as:
+\begin{equation}
+    T_{\text{eff}} = \frac{1}{1-\gamma}
+\end{equation}
+
+For instance, $\gamma = 0.8$ yields $T_{\text{eff}} = 5$ steps, while $\gamma = 0.99$ yields $T_{\text{eff}} = 100$ steps. This means the discount factor fundamentally controls how far into the future the agent ``looks'' when evaluating the quality of its current actions.
+
+Figure~\ref{fig:rl_loop} illustrates the standard agent-environment interaction loop. At each timestep, the agent observes state $s_t$, selects action $a_t$ according to its policy $\pi_\theta$, and receives reward $r_t$ and next state $s_{t+1}$. The discount factor $\gamma$ determines how the stream of rewards $r_t, r_{t+1}, r_{t+2}, \ldots$ is aggregated into the return $G_t$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    block/.style={rectangle, draw=black!80, fill=blue!8, thick, minimum height=1.3cm, minimum width=3.4cm, rounded corners=4pt, font=\large},
+    env/.style={rectangle, draw=black!80, fill=orange!10, thick, minimum height=1.3cm, minimum width=3.4cm, rounded corners=4pt, font=\large},
+    arr/.style={-{Stealth[length=3mm,width=2.5mm]}, thick},
+    lbl/.style={font=\footnotesize, fill=white, inner sep=2pt}
+]
+% Nodes
+\node[block] (agent) {\textbf{Agent} ($\pi_\theta$)};
+\node[env, below=2.4cm of agent] (env) {\textbf{Environment}};
+
+% Action arrow: agent -> env (right side, two straight segments)
+\draw[arr, color=blue!60!black]
+    (agent.east) -- ++(1.6, 0)
+    node[lbl, pos=0.5, above]{Action $a_t$}
+    -- ++(0, -2.4cm - 1.3cm)  % go down to env level
+    -- (env.east);
+
+% Feedback arrows: env -> agent (left side, two straight segments)
+\draw[arr, color=red!60!black]
+    (env.west) -- ++(-1.6, 0)
+    node[lbl, pos=0.5, below]{State $s_{t+1}$}
+    -- ++(0, 2.4cm + 1.3cm)   % go up to agent level
+    -- (agent.west);
+
+% Reward label on the left vertical segment
+\node[lbl, color=red!60!black] at (-3.4, -1.2) {Reward $r_t$};
+
+% Discount factor annotation box (right side, vertically centered)
+\node[draw=purple!70, fill=purple!5, rounded corners=3pt, thick,
+      font=\small, text width=4.6cm, align=center]
+    at (5.8, -1.2)
+    {$G_t = \textstyle\sum_{k=0}^{\infty} \gamma^k r_{t+k}$\\[4pt]
+     $\gamma$ controls the planning horizon};
+
+\end{tikzpicture}
+\caption{The reinforcement learning agent-environment interaction loop. The agent selects actions based on its policy; the environment returns rewards and new states. The discount factor $\gamma$ determines how future rewards are weighted in the return $G_t$.}
+\label{fig:rl_loop}
+\end{figure}
+
+\subsection{Proximal Policy Optimization (PPO)}
+
+PPO \cite{schulman2017ppo} belongs to the family of policy gradient methods and was designed to address the instability issues of earlier approaches such as vanilla policy gradients \cite{kakade2002npg} and the computational overhead of Trust Region Policy Optimization (TRPO) \cite{schulman2015trpo}. PPO's \textbf{clipped surrogate objective} restricts the policy update magnitude:
+\begin{equation}
+    L^{\text{CLIP}}(\theta) = \mathbb{E}_t\left[\min\left(r_t(\theta)\hat{A}_t,\;\text{clip}(r_t(\theta), 1-\epsilon, 1+\epsilon)\hat{A}_t\right)\right]
+    \label{eq:ppo_clip}
+\end{equation}
+
+where $r_t(\theta) = \frac{\pi_\theta(a_t|s_t)}{\pi_{\theta_{\text{old}}}(a_t|s_t)}$ is the probability ratio and $\epsilon$ is the clipping parameter (set to 0.2 in our experiments). This mechanism prevents destructively large policy updates while remaining computationally simple.
+
+Figure~\ref{fig:ppo_pipeline} shows the PPO training pipeline and highlights where the discount factor $\gamma$ enters the computation.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    sbox/.style={rectangle, draw=black!70, fill=white, thick, minimum height=1.2cm, minimum width=2.8cm, rounded corners=3pt, align=center, font=\small},
+    gbox/.style={rectangle, draw=purple!70, fill=purple!8, thick, minimum height=1.2cm, minimum width=2.8cm, rounded corners=3pt, align=center, font=\small},
+    arr/.style={-{Stealth[length=2.5mm]}, thick, color=black!60},
+]
+% Row 1: steps 1-4 with generous spacing
+\node[sbox] (collect) {\textbf{1. Collect}\\Trajectories\\$(s_t, a_t, r_t)$};
+\node[gbox, right=1.4cm of collect] (returns) {\textbf{2. Compute}\\Returns $G_t$\\{\color{purple!70}$\boldsymbol{\gamma}$}};
+\node[gbox, right=1.4cm of returns] (gae) {\textbf{3. GAE}\\$\hat{A}_t$\\{\color{purple!70}$\boldsymbol{\gamma, \lambda}$}};
+\node[sbox, right=1.4cm of gae] (ratio) {\textbf{4. Ratio}\\[2pt]$r_t(\theta) = \frac{\pi_\theta}{\pi_{\text{old}}}$};
+
+% Row 2: steps 5-6, centered below row 1
+\node[sbox, below=1.6cm of $(returns)!0.5!(gae)$] (clip) {\textbf{5. Clipped Loss}\\$L^{\text{CLIP}}(\theta)$};
+\node[sbox, right=2.2cm of clip] (update) {\textbf{6. Update}\\$\theta \leftarrow \theta + \alpha \nabla L$};
+
+% Arrows: row 1 horizontal
+\draw[arr] (collect) -- (returns);
+\draw[arr] (returns) -- (gae);
+\draw[arr] (gae) -- (ratio);
+
+% Arrows: row 1 to row 2
+\draw[arr] (gae.south) -- ++(0,-0.45) -| (clip.north);
+\draw[arr] (ratio.south) -- ++(0,-0.45) -| ([xshift=0.6cm]clip.north);
+
+% Arrows: row 2 horizontal + feedback loop
+\draw[arr] (clip) -- (update);
+\draw[arr, rounded corners=6pt] (update.south) -- ++(0,-0.6) -| ([xshift=-0.6cm]collect.south);
+
+% Annotations above boxes
+\node[font=\scriptsize, text=purple!70, align=center] at ([yshift=0.45cm]returns.north) {\textit{$\gamma$ enters here}};
+\node[font=\scriptsize, text=purple!70, align=center] at ([yshift=0.45cm]gae.north) {\textit{$\gamma\lambda$ decay}};
+
+% Repeat label on feedback arrow
+\node[font=\scriptsize, text=gray] at ([yshift=-0.75cm]$(clip)!0.5!(update)$) {\textit{repeat}};
+
+\end{tikzpicture}%
+}
+\caption{PPO training pipeline. The discount factor $\gamma$ directly influences two stages: return computation (step 2) and advantage estimation via GAE (step 3, as $\gamma\lambda$). The clipped loss (step 5) then uses these advantages to safely update the policy.}
+\label{fig:ppo_pipeline}
+\end{figure}
+
+\subsection{Generalized Advantage Estimation (GAE)}
+
+A key component of PPO is the advantage estimator $\hat{A}_t$ in Equation~\eqref{eq:ppo_clip}. We use \textbf{Generalized Advantage Estimation} (GAE) \cite{schulman2016gae}, which computes the advantage as an exponentially weighted average of multi-step temporal-difference (TD) errors:
+\begin{equation}
+    \hat{A}_t^{\text{GAE}(\gamma, \lambda)} = \sum_{l=0}^{\infty}(\gamma\lambda)^l \delta_{t+l}
+    \label{eq:gae}
+\end{equation}
+where $\delta_t = r_t + \gamma V(s_{t+1}) - V(s_t)$ is the TD residual. GAE introduces a second parameter $\lambda$ (fixed at 0.95 in our experiments) that trades off bias and variance \emph{independently} of $\gamma$. Crucially, $\gamma$ appears in \emph{both} the TD residual and the GAE weighting, meaning its effect on learning is compounded:
+
+\begin{itemize}
+    \item $\gamma$ in $\delta_t$ controls the bootstrapping target: how much future value is included in each one-step error.
+    \item $\gamma\lambda$ in the GAE sum controls the effective trace length: how many steps of TD errors are combined.
+\end{itemize}
+
+This dual role means that changing $\gamma$ has a more complex effect than simply adjusting the planning horizon---it simultaneously affects the bias-variance balance of the advantage estimator.
+
+\subsection{The Pendulum-v1 Environment}
+
+We use the \texttt{Pendulum-v1} environment from Gymnasium \cite{gymnasium}. The goal is to swing up and balance an inverted pendulum by applying continuous torque. The state space consists of $s = [\cos(\theta), \sin(\theta), \dot{\theta}]$, and the action space is a continuous torque $\tau \in [-2, 2]$. The reward at each step is:
+\begin{equation}
+    r = -(\theta^2 + 0.1\,\dot{\theta}^2 + 0.001\,\tau^2)
+\end{equation}
+
+This reward structure is always negative and penalizes angular deviation from the upright position, high angular velocity, and large torques. The maximum reward per step is approximately $0$ (when perfectly balanced with zero velocity and zero torque). Episodes last 200 steps, so the theoretical minimum (worst-case) reward is approximately $-2000$ and a well-performing agent achieves rewards close to $-200$.
+
+Importantly, successful swing-up requires a \emph{temporally extended strategy}: the agent must first apply torque to build momentum, then reverse direction to swing up, and finally stabilize at the top. This makes the task particularly interesting for studying $\gamma$, as myopic agents may fail to learn the multi-step swing-up sequence.
+
+Figure~\ref{fig:pendulum_phases} illustrates the three phases of the swing-up maneuver and the role of $\gamma$ in credit assignment across these phases.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+    pivot/.style={circle, fill=black, inner sep=2pt},
+    bob/.style={circle, draw=black!80, fill=red!50, minimum size=0.55cm, thick},
+    rod/.style={thick, black!80},
+    torque/.style={-{Stealth[length=2.5mm]}, very thick},
+    phase/.style={font=\small\bfseries, align=center},
+    annot/.style={font=\scriptsize, align=center, text width=3cm},
+]
+
+% --- Phase 1: Build momentum ---
+\begin{scope}[shift={(0,0)}]
+    \node[pivot] (p1) at (0, 2.5) {};
+    % pendulum hanging down, slightly swinging right
+    \draw[rod] (p1.center) -- ++(20:-1.8) node[bob] (b1) {};
+    % torque arrow
+    \draw[torque, color=blue!70] ([shift={(0.3,-0.1)}]b1.east) arc[start angle=-20, end angle=50, radius=0.6] node[midway, right, font=\scriptsize]{$\tau$};
+    % swing motion ghost
+    \draw[rod, opacity=0.2] (p1.center) -- ++(-20:-1.8) node[bob, opacity=0.2] {};
+    \draw[torque, gray!50, dashed] (0,-0.2) arc[start angle=-90, end angle=-50, radius=1.3];
+    \draw[torque, gray!50, dashed] (0,-0.2) arc[start angle=-90, end angle=-130, radius=1.3];
+    % label
+    \node[phase] at (0, -0.8) {Phase 1};
+    \node[annot] at (0, -1.5) {Build momentum\\(low immediate reward)};
+    % pivot mount
+    \draw[thick] (-0.5, 2.5) -- (0.5, 2.5);
+    \fill[pattern=north east lines] (-0.5, 2.5) rectangle (0.5, 2.7);
+\end{scope}
+
+% --- Phase 2: Swing up ---
+\begin{scope}[shift={(4.5,0)}]
+    \node[pivot] (p2) at (0, 2.5) {};
+    % pendulum at ~45 degrees from top (135 from down = going up)
+    \draw[rod] (p2.center) -- ++(120:-1.8) node[bob] (b2) {};
+    % torque arrow (reverse direction)
+    \draw[torque, color=orange!80!red] ([shift={(-0.3,0.1)}]b2.west) arc[start angle=160, end angle=90, radius=0.6] node[midway, left, font=\scriptsize]{$\tau$};
+    % motion trajectory arc
+    \draw[dashed, gray!60, thick, -{Stealth[length=2mm]}] ([shift={(0.15,0.05)}]b2.north) arc[start angle=120, end angle=85, radius=1.8];
+    % ghost positions
+    \draw[rod, opacity=0.15] (p2.center) -- ++(80:-1.8) node[bob, opacity=0.15] {};
+    \draw[rod, opacity=0.15] (p2.center) -- ++(150:-1.8) node[bob, opacity=0.15] {};
+    % label
+    \node[phase] at (0, -0.8) {Phase 2};
+    \node[annot] at (0, -1.5) {Swing up\\(increasing reward)};
+    % pivot mount
+    \draw[thick] (-0.5, 2.5) -- (0.5, 2.5);
+    \fill[pattern=north east lines] (-0.5, 2.5) rectangle (0.5, 2.7);
+\end{scope}
+
+% --- Phase 3: Balance ---
+\begin{scope}[shift={(9,0)}]
+    \node[pivot] (p3) at (0, 2.5) {};
+    % pendulum upright
+    \draw[rod] (p3.center) -- ++(90:1.8) node[bob] (b3) {};
+    % small balance arrows
+    \draw[torque, color=green!60!black, {Stealth[length=2mm]}-{Stealth[length=2mm]}] (-0.5, 4.5) -- (0.5, 4.5) node[midway, above, font=\scriptsize]{$\tau \approx 0$};
+    % stability glow
+    \draw[green!40, thick, dashed] (0, 4.3) circle (0.5);
+    % label
+    \node[phase] at (0, -0.8) {Phase 3};
+    \node[annot] at (0, -1.5) {Balance at top\\($r \approx 0$, max reward)};
+    % pivot mount
+    \draw[thick] (-0.5, 2.5) -- (0.5, 2.5);
+    \fill[pattern=north east lines] (-0.5, 2.5) rectangle (0.5, 2.7);
+\end{scope}
+
+% --- Arrows between phases ---
+\draw[-{Stealth[length=3mm]}, very thick, black!40] (1.5, 1.5) -- (3.0, 1.5);
+\draw[-{Stealth[length=3mm]}, very thick, black!40] (6.0, 1.5) -- (7.5, 1.5);
+
+% --- Gamma annotation at bottom ---
+\draw[decorate, decoration={brace, amplitude=8pt, mirror}, thick, purple!70] (-1.5, -2.2) -- (10.5, -2.2);
+\node[font=\small, text=purple!70, align=center] at (4.5, -3.0) {Requires $\gamma$ high enough to credit Phase 1 actions for Phase 3 rewards\\($T_{\text{eff}} = \frac{1}{1-\gamma}$ must span all three phases $\approx$ 10--30 steps)};
+
+\end{tikzpicture}
+\caption{The three phases of the pendulum swing-up task. A myopic agent ($\gamma = 0.8$, $T_{\text{eff}}=5$) cannot attribute the high reward at Phase~3 to the crucial momentum-building actions at Phase~1, whereas $\gamma = 0.9$ ($T_{\text{eff}}=10$) provides sufficient temporal credit assignment.}
+\label{fig:pendulum_phases}
+\end{figure}
+
+
+% =====================================================================
+\chapter{Experimental Setup}
+
+\section{Hyperparameters}
+
+All PPO hyperparameters were held constant except the discount factor under study. Table~\ref{tab:hyperparams} summarizes the configuration.
+
+\begin{table}[H]
+\centering
+\caption{Fixed PPO hyperparameters used across all experiments.}
+\label{tab:hyperparams}
+\begin{tabular}{|l|c|l|}
+\hline
+\textbf{Parameter} & \textbf{Value} & \textbf{Rationale} \\
+\hline
+Clipping range ($\epsilon$) & 0.2 & Default PPO value \cite{schulman2017ppo} \\
+GAE $\lambda$ & 0.95 & Standard value balancing bias/variance \cite{schulman2016gae} \\
+Learning rate & $10^{-3}$ & Commonly used for continuous control \\
+Policy architecture & MLP [64, 64] & Default in Stable-Baselines3 \cite{sb3} \\
+Total timesteps & 120,000 & Sufficient for convergence analysis \\
+\hline
+\end{tabular}
+\end{table}
+
+The discount factor was varied across $\gamma \in \{0.8, 0.9, 0.95, 0.99\}$, spanning the range from moderately myopic to nearly undiscounted planning.
+
+\section{Methodology}
+
+For each $\gamma$ value, we trained 15 independent runs with different random seeds (0, 1, \ldots, 14) to ensure statistical robustness, following best practices in deep RL evaluation \cite{henderson2018deep}. The implementation uses Stable-Baselines3 \cite{sb3} with Gymnasium \cite{gymnasium}. Episodic rewards were logged at every episode via a \texttt{Monitor} wrapper. All plots use smoothed curves (uniform filter, window size 20) to improve readability while preserving the underlying trends.
+
+
+% =====================================================================
+\chapter{Results and Analysis}
+
+This chapter presents a detailed analysis of the experimental results through four complementary views: aggregated mean performance, convergence speed, training stability, and summary statistics.
+
+\section{Mean Learning Curves with Standard Deviation}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\textwidth]{../experiment_results/figures/fig2_mean_std.png}
+    \caption{Mean episodic reward (solid lines) with $\pm 1$ standard deviation bands (shaded regions) for each $\gamma$ value. Curves are smoothed with a uniform filter (window = 20).}
+    \label{fig:mean_std}
+\end{figure}
+
+Figure~\ref{fig:mean_std} aggregates the runs and reveals the clearest picture of relative performance:
+
+\begin{enumerate}
+    \item \textbf{Early phase (0--20k steps)}: All four configurations start with similar performance around $-1200$, confirming that the initial random policies are comparable regardless of $\gamma$.
+    
+    \item \textbf{Learning phase (20k--60k steps)}: A clear separation emerges. $\gamma = 0.9$ (red) improves the fastest, jumping from $-1200$ to $-300$ by 35k steps. $\gamma = 0.95$ (pink) follows closely. $\gamma = 0.8$ (blue) and $\gamma = 0.99$ (cyan) are notably slower.
+    
+    \item \textbf{Asymptotic phase (60k+ steps)}: $\gamma = 0.9$ plateaus at approximately $-250$ with a narrow confidence band. $\gamma = 0.95$ and $\gamma = 0.99$ continue to improve slowly, eventually approaching $-300$. $\gamma = 0.8$ plateaus around $-500$ with the widest standard deviation band, indicating both worse performance and higher variability.
+    
+    \item \textbf{Standard deviation bands}: The width of the shaded region is a proxy for reproducibility. $\gamma = 0.9$ maintains the narrowest band after convergence, while $\gamma = 0.8$ and $\gamma = 0.95$ exhibit the widest bands. This is quantitatively confirmed in the summary statistics (Section~\ref{sec:summary}).
+\end{enumerate}
+
+
+\section{Convergence and Performance Analysis}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.88\textwidth]{../experiment_results/figures/fig3_convergence.png}
+    \caption{(a) Convergence speed: average timesteps to first reach various reward thresholds (lower bars are better). (b) Final performance distribution: box plot of average reward over the last 10\% of training.}
+    \label{fig:convergence}
+\end{figure}
+
+Figure~\ref{fig:convergence}a shows how quickly each configuration reaches four reward thresholds ($-500$, $-300$, $-200$, $-150$). Key findings:
+
+\begin{itemize}
+    \item $\gamma = 0.9$ (orange) reaches every threshold \emph{first}, requiring only $\sim$31k steps for $-500$ and $\sim$50k steps for $-150$. This confirms its superior \textbf{sample efficiency}.
+    
+    \item $\gamma = 0.95$ (green) is the second fastest across all thresholds, reaching $-500$ in $\sim$39k steps.
+    
+    \item $\gamma = 0.99$ (red) is substantially slower than $\gamma = 0.9$ at all thresholds (roughly $2\times$--$2.5\times$ slower), confirming that an overly long horizon impedes learning speed.
+    
+    \item $\gamma = 0.8$ (blue) is the slowest overall and fails to reach the $-150$ threshold within the training budget of 120k steps (the bar extends to $\sim$120k, meaning it barely reaches this level, if at all). This quantitatively demonstrates the failure of myopic planning.
+\end{itemize}
+
+Figure~\ref{fig:convergence}b shows the distribution of average reward over the last 10\% of training (i.e., final performance). The box plot reveals:
+\begin{itemize}
+    \item $\gamma = 0.9$ achieves the best median final reward ($\approx -230$) with a tight interquartile range (IQR), demonstrating both high performance and reproducibility.
+    \item $\gamma = 0.95$ and $\gamma = 0.99$ show comparable medians ($\approx -250$ to $-310$) but with wider IQRs, reflecting higher sensitivity to random seeds.
+    \item $\gamma = 0.8$ performs significantly worse, with a median around $-540$ and a compressed IQR at a low level---consistently bad rather than inconsistently good.
+\end{itemize}
+
+
+\section{Training Stability Analysis}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.88\textwidth]{../experiment_results/figures/fig4_stability.png}
+    \caption{(a) Rolling standard deviation of rewards across seeds over training (lower = more stable). (b) Total improvement: difference between average late-stage and early-stage reward.}
+    \label{fig:stability}
+\end{figure}
+
+Figure~\ref{fig:stability}a tracks the rolling standard deviation of rewards across seeds as training progresses. This metric captures \emph{inter-run variability} over time:
+
+\begin{itemize}
+    \item All configurations start with similar standard deviation ($\sim$200--300), since early random policies behave similarly.
+    
+    \item $\gamma = 0.99$ (cyan) drops to the lowest standard deviation mid-training ($\sim$100 at 65k steps), suggesting that the runs temporarily ``agree'' on a strategy. However, it then increases again, reflecting late-stage divergence.
+    
+    \item $\gamma = 0.9$ (red) achieves consistently low and decreasing variability from 25k steps onward (reaching $\sim$130 at 70k steps), confirming that this configuration leads to the most reproducible learning trajectory.
+    
+    \item $\gamma = 0.8$ (blue) shows the most erratic stability profile, with the standard deviation rising sharply after 60k steps (peaking at $\sim$420 around 100k steps). This indicates that the different seeds diverge strongly as training progresses---some runs partially learn the task while others remain stuck.
+    
+    \item $\gamma = 0.95$ (pink) follows an intermediate pattern, with a notable spike around 70k steps before settling back down.
+\end{itemize}
+
+Figure~\ref{fig:stability}b shows the total improvement (average late-stage reward minus average early-stage reward). Higher values mean the agent learned more:
+\begin{itemize}
+    \item $\gamma = 0.99$ shows the highest median improvement ($\sim$900), meaning it made the largest absolute progress from start to finish. However, the wide IQR indicates this is not always reproducible.
+    \item $\gamma = 0.9$ shows consistent improvement ($\sim$800) with a tight spread.
+    \item $\gamma = 0.8$ shows the least improvement ($\sim$600), confirming its limited learning capability.
+\end{itemize}
+
+
+\section{Summary Statistics}
+\label{sec:summary}
+
+\begin{table}[H]
+\centering
+\caption{Summary statistics across all configurations (mean $\pm$ std computed over 15 seeds). \textbf{Bold} indicates best value per column.}
+\label{tab:summary}
+\begin{tabular}{|c|c|c|c|c|}
+\hline
+\textbf{$\gamma$} & \textbf{Final Reward (mean $\pm$ std)} & \textbf{Max Reward} & \textbf{Convergence Step} & \textbf{Stability (lower=better)} \\
+\hline
+0.80 & $-522.5 \pm 49.8$ & $-0.3$ & $92{,}133$ & 298.5 \\
+0.90 & $\mathbf{-255.6 \pm 78.0}$ & $\mathbf{-0.3}$ & $\mathbf{35{,}000}$ & $\mathbf{196.6}$ \\
+0.95 & $-323.8 \pm 160.9$ & $-0.4$ & $41{,}667$ & 248.6 \\
+0.99 & $-291.2 \pm 77.5$ & $-1.0$ & $82{,}467$ & 216.7 \\
+\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:summary} confirms the quantitative picture. $\gamma = 0.9$ dominates across \emph{all four metrics}: it achieves the best final reward ($-255.6$), the fastest convergence ($35{,}000$ steps), and the lowest stability score ($196.6$), while matching the best max reward of $-0.3$. Notably, while both $\gamma = 0.9$ and $\gamma = 0.8$ achieved a max episode reward of $-0.3$, this peak is not sustained for $\gamma = 0.8$ (as reflected in its much worse average). The high standard deviation of $\gamma = 0.95$ ($\pm 160.9$) compared to $\gamma = 0.9$ ($\pm 78.0$) further highlights the inconsistency of higher discount factors on this task.
+
+
+% =====================================================================
+\chapter{Discussion}
+
+\section{The Bias-Variance Trade-off of $\gamma$}
+
+The results can be understood through the lens of the \textbf{bias-variance trade-off} \cite{sutton2018rl, franccois2018introduction}. The discount factor $\gamma$ introduces two opposing effects:
+
+\begin{enumerate}
+    \item \textbf{Bias}: A low $\gamma$ truncates the return estimate after few steps, ignoring future rewards. This introduces \emph{bias}: the agent optimizes a proxy objective (short-term return) rather than the true objective (total return). For $\gamma = 0.8$, the effective horizon of 5 steps means the agent essentially ``forgets'' rewards more than 5 steps ahead, preventing it from learning the full swing-up motion, which spans 10--30 steps.
+    
+    \item \textbf{Variance}: A high $\gamma$ includes many future rewards in the return estimate, but these distant rewards are highly stochastic (they depend on many future actions and transitions). This increases the \emph{variance} of the gradient estimate, making optimization noisy and requiring more samples to converge. For $\gamma = 0.99$, the effective horizon of 100 steps far exceeds the episode length (200 steps), incorporating substantial noise into each return estimate.
+\end{enumerate}
+
+Our results empirically demonstrate this trade-off: $\gamma = 0.8$ suffers from excessive bias (poor final performance), while $\gamma = 0.99$ suffers from excessive variance (slow convergence and late-stage instability). The sweet spot at $\gamma = 0.9$ reflects an effective horizon of $\sim$10 steps, which is well-matched to the temporal structure of the pendulum swing-up.
+
+
+\section{Interaction Between $\gamma$ and GAE($\lambda$)}
+
+As shown in Equation~\eqref{eq:gae}, the GAE advantage estimator depends on the product $\gamma\lambda$. With $\lambda = 0.95$ fixed in our experiments, the effective GAE decay factor varies as:
+
+\begin{table}[H]
+\centering
+\caption{Effective GAE parameters for each experimental configuration.}
+\label{tab:gae_interaction}
+\begin{tabular}{|c|c|c|c|}
+\hline
+$\gamma$ & $\gamma\lambda$ & GAE trace horizon $\frac{1}{1-\gamma\lambda}$ & Return horizon $\frac{1}{1-\gamma}$ \\
+\hline
+0.80 & 0.76 & 4.2 & 5.0 \\
+0.90 & 0.855 & 6.9 & 10.0 \\
+0.95 & 0.9025 & 10.3 & 20.0 \\
+0.99 & 0.9405 & 16.8 & 100.0 \\
+\hline
+\end{tabular}
+\end{table}
+
+This reveals an important insight: for $\gamma = 0.99$, although the return horizon is 100 steps, the GAE trace horizon is only $\sim$17 steps due to $\lambda = 0.95$. This means the advantage estimates are more ``local'' than the return objective, creating a mismatch that may partially explain the slow convergence of $\gamma = 0.99$: the agent tries to optimize a long-horizon return but receives advantage signals that are dominated by shorter-horizon information. For $\gamma = 0.9$, the return horizon (10) and GAE trace horizon (6.9) are more closely aligned, contributing to efficient learning.
+
+
+\section{PPO Clipping and Discount Factor}
+
+The PPO clipping mechanism (Equation~\eqref{eq:ppo_clip}) limits how far the policy can change in a single update. When $\gamma$ is large, the advantage estimates $\hat{A}_t$ have higher variance, which means some samples will have disproportionately large (or small) advantages. The clipping mechanism prevents these high-variance samples from causing destructive updates, but it also slows down learning by discarding potentially useful gradient information. This creates a subtle interaction: \textbf{higher $\gamma$ values require more update steps to achieve the same effective policy change}, because the clipping mechanism activates more frequently due to noisier advantages.
+
+Conversely, with $\gamma = 0.8$, advantages are low-variance but biased. The clipping mechanism rarely activates, allowing large policy changes per update---but in the \emph{wrong direction} due to the biased objective.
+
+
+\section{Task-Specific Considerations}
+
+The Pendulum-v1 reward structure is informative at every step (the agent always receives feedback proportional to its angular error). This makes it a relatively ``dense reward'' environment. For such environments, moderate $\gamma$ values ($0.9$--$0.95$) are generally sufficient because the agent receives useful learning signals without needing to look far into the future \cite{franccois2018introduction}.
+
+In contrast, for \emph{sparse reward} environments (where the agent only receives a signal upon task completion), higher $\gamma$ values would be essential to propagate the reward signal backward through time. This highlights an important practical principle: \textbf{the optimal $\gamma$ depends on the reward density and temporal structure of the task}, not just on theoretical considerations about horizon length.
+
+
+\section{Comparison with Related Work}
+
+Our finding that intermediate $\gamma$ values outperform both extremes is consistent with prior work. Henderson et al. \cite{henderson2018deep} demonstrated that hyperparameters---including the discount factor---can have dramatic effects on deep RL performance, and that commonly used default values may not be optimal. Schulman et al. \cite{schulman2017ppo} used $\gamma = 0.99$ for most MuJoCo tasks (which have longer episodes and sparser implicit reward signals), suggesting that optimal $\gamma$ is indeed task-dependent. Our results for the shorter-horizon Pendulum task confirm that $\gamma = 0.99$ is suboptimal when the task's temporal structure does not require such extensive lookahead.
+
+
+% =====================================================================
+\chapter{Limitations and Future Work}
+
+\section{Limitations}
+
+Several limitations should be acknowledged:
+
+\begin{enumerate}    
+    \item \textbf{Single environment}: The Pendulum-v1 task is a relatively simple continuous control benchmark. The optimal $\gamma$ may differ significantly for higher-dimensional tasks (e.g., humanoid locomotion) or sparse-reward settings.
+    
+    \item \textbf{Fixed interaction between $\gamma$ and $\lambda$}: We fixed $\lambda = 0.95$ throughout. A more comprehensive study would jointly vary $\gamma$ and $\lambda$ to explore their interaction, as Table~\ref{tab:gae_interaction} suggests they are not independent.
+    
+    \item \textbf{Training budget}: 120,000 timesteps may be insufficient for higher $\gamma$ values to fully converge. The learning curves for $\gamma = 0.95$ and $\gamma = 0.99$ were still slightly improving at the end of training.
+\end{enumerate}
+
+\section{Future Work}
+
+Directions for future investigation include:
+
+\begin{itemize}
+    \item \textbf{Joint $\gamma$-$\lambda$ grid search}: Varying both parameters simultaneously to map the full performance landscape and identify whether the optimal $\gamma$ shifts with different $\lambda$ values.
+    
+    \item \textbf{Adaptive discount factor}: Investigating curriculum-based approaches where $\gamma$ starts low (for fast initial learning) and gradually increases (to refine long-horizon behavior), potentially combining the benefits of both regimes.
+    
+    \item \textbf{Multiple environments}: Extending the study to a suite of continuous control tasks (CartPole, LunarLander, MuJoCo locomotion) to validate whether the relationship between $\gamma$ and task horizon generalizes.
+    
+    \item \textbf{Larger-scale statistical analysis}: Running 20+ seeds per configuration to enable formal hypothesis testing (e.g., Mann-Whitney U tests) of performance differences between configurations.
+\end{itemize}
+
+
+% =====================================================================
+\chapter{Conclusion}
+
+This study provides an empirical and theoretical analysis of the discount factor's impact on PPO performance for pendulum control. Our key findings are:
+
+\begin{enumerate}
+    \item \textbf{$\gamma = 0.9$ is optimal for this task}, achieving the best final reward ($-255.6$), fastest convergence ($35{,}000$ steps), and highest training stability (lowest inter-seed variance). This corresponds to an effective planning horizon of 10 steps, which matches the temporal scale of the swing-up maneuver.
+    
+    \item \textbf{Too low a discount factor ($\gamma = 0.8$) introduces harmful bias.} The agent cannot learn temporally extended behaviors because future rewards are excessively discounted. While the training is superficially ``stable'' (low variance early on), this stability reflects consistent \emph{failure} rather than consistent \emph{success}.
+    
+    \item \textbf{Too high a discount factor ($\gamma = 0.99$) introduces excessive variance}, leading to $2.4\times$ slower convergence and late-stage instability. The mismatch between the long return horizon (100 steps) and the shorter GAE trace horizon (17 steps) further degrades learning efficiency.
+    
+    \item \textbf{The interaction between $\gamma$ and GAE $\lambda$} is a critical but often overlooked design choice. Our analysis shows that the effective trace length ($\gamma\lambda$-dependent) and the return horizon ($\gamma$-dependent) should be aligned for optimal performance.
+    
+    \item \textbf{The optimal $\gamma$ is task-dependent.} For dense-reward, moderate-horizon tasks like Pendulum, $\gamma \in [0.9, 0.95]$ is recommended. For sparse-reward or long-horizon tasks, higher values may be necessary.
+\end{enumerate}
+
+These results underscore the importance of hyperparameter tuning in deep RL and provide actionable guidelines for practitioners working with PPO on continuous control problems.

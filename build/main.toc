@@ -1,0 +1,27 @@
+\babel@toc {english}{}\relax 
+\babel@toc {english}{}\relax 
+\contentsline {chapter}{\numberline {1}Introduction}{2}{chapter.1}%
+\contentsline {section}{\numberline {1}Context and Motivation}{2}{section.1.1}%
+\contentsline {section}{\numberline {2}Background}{2}{section.1.2}%
+\contentsline {subsection}{\numberline {2.1}Reinforcement Learning Formalism}{2}{subsection.1.2.1}%
+\contentsline {subsection}{\numberline {2.2}Proximal Policy Optimization (PPO)}{3}{subsection.1.2.2}%
+\contentsline {subsection}{\numberline {2.3}Generalized Advantage Estimation (GAE)}{3}{subsection.1.2.3}%
+\contentsline {subsection}{\numberline {2.4}The Pendulum-v1 Environment}{4}{subsection.1.2.4}%
+\contentsline {chapter}{\numberline {2}Experimental Setup}{6}{chapter.2}%
+\contentsline {section}{\numberline {3}Hyperparameters}{6}{section.2.3}%
+\contentsline {section}{\numberline {4}Methodology}{6}{section.2.4}%
+\contentsline {chapter}{\numberline {3}Results and Analysis}{7}{chapter.3}%
+\contentsline {section}{\numberline {5}Mean Learning Curves with Standard Deviation}{7}{section.3.5}%
+\contentsline {section}{\numberline {6}Convergence and Performance Analysis}{8}{section.3.6}%
+\contentsline {section}{\numberline {7}Training Stability Analysis}{9}{section.3.7}%
+\contentsline {section}{\numberline {8}Summary Statistics}{10}{section.3.8}%
+\contentsline {chapter}{\numberline {4}Discussion}{11}{chapter.4}%
+\contentsline {section}{\numberline {9}The Bias-Variance Trade-off of $\gamma $}{11}{section.4.9}%
+\contentsline {section}{\numberline {10}Interaction Between $\gamma $ and GAE($\lambda $)}{11}{section.4.10}%
+\contentsline {section}{\numberline {11}PPO Clipping and Discount Factor}{12}{section.4.11}%
+\contentsline {section}{\numberline {12}Task-Specific Considerations}{12}{section.4.12}%
+\contentsline {section}{\numberline {13}Comparison with Related Work}{12}{section.4.13}%
+\contentsline {chapter}{\numberline {5}Limitations and Future Work}{13}{chapter.5}%
+\contentsline {section}{\numberline {14}Limitations}{13}{section.5.14}%
+\contentsline {section}{\numberline {15}Future Work}{13}{section.5.15}%
+\contentsline {chapter}{\numberline {6}Conclusion}{14}{chapter.6}%
